@@ -1,6 +1,8 @@
 # Cortex DocMind
 Company documents se sawal poochho — jawab ke saath (document, page) citation. Jawab na mile to "I couldn't find this in your documents."
 Role filter: intern / staff / hr / admin (confidential files intern ko kabhi nahi milti).
+Role Login: Har role password-protected hai (login aur role switch dono par password zaroori hai).
+Predefined defaults: `intern` -> `intern123`, `staff` -> `staff123`, `hr` -> `hr123`, `admin` -> `admin123` (Streamlit Secrets ya `.env` mein `ROLE_PASSWORD_INTERN`, `ROLE_PASSWORD_STAFF`, `ROLE_PASSWORD_HR`, `ROLE_PASSWORD_ADMIN` se change kar sakte hain).
 
 Stack: Streamlit + SQLite (BM25 search) + Groq LLM. Deploy: GitHub → Streamlit Community Cloud.
 

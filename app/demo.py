@@ -21,10 +21,51 @@ EXAMPLES = ["How many casual leaves do employees get?",
             "What is the notice period for resignation?",
             "Who approves overtime?"]
 
+# ---------------- authentication ----------------
+def authenticate_role(target_role, password):
+    """Verify target_role password, reset session chat/upload state, and activate the role."""
+    if not core.verify_role_password(target_role, password):
+        return False
+    st.session_state.auth_role = target_role
+    st.session_state.role = target_role
+    st.session_state.messages = []
+    st.session_state.can_upload = False
+    st.session_state._sync_role_selector = True
+    return True
+
+
+auth_role = st.session_state.get("auth_role")
+if auth_role not in core.ROLES:
+    st.title("🔐 Cortex DocMind")
+    st.caption("Please sign in with your role and password to access your documents.")
+    with st.form("login_form", clear_on_submit=True):
+        login_role = st.selectbox("Select role", core.ROLES)
+        login_pw = st.text_input("Password", type="password")
+        if st.form_submit_button("🔓 Login", use_container_width=True):
+            if authenticate_role(login_role, login_pw):
+                st.rerun()
+            else:
+                st.error(f"Wrong password for '{login_role}'.")
+    st.stop()
+
+role = auth_role
+if st.session_state.pop("_sync_role_selector", False) or st.session_state.get("role_selector") not in core.ROLES:
+    st.session_state.role_selector = role
+
 # ---------------- sidebar ----------------
 with st.sidebar:
     st.title("📄 DocMind")
-    role = st.selectbox("Your role", core.ROLES)
+    st.success(f"Logged in as **{role}**")
+    selected_role = st.selectbox("Switch role", core.ROLES, key="role_selector")
+    if selected_role != role:
+        st.warning(f"Password required to switch to **{selected_role}**.")
+        with st.form("switch_role_form", clear_on_submit=True):
+            switch_pw = st.text_input(f"Password for {selected_role}", type="password")
+            if st.form_submit_button("🔓 Unlock role", use_container_width=True):
+                if authenticate_role(selected_role, switch_pw):
+                    st.rerun()
+                else:
+                    st.error(f"Wrong password for '{selected_role}'.")
     st.caption("You can read: " + ", ".join(a for a, r in core.ACCESS.items() if role in r))
 
     docs = core.visible_docs(role)
@@ -65,6 +106,12 @@ with st.sidebar:
         st.info(core.check_llm())
     if st.button("🗑️ Clear chat", use_container_width=True):
         st.session_state.messages = []
+    if st.button("🚪 Logout", use_container_width=True):
+        st.session_state.pop("auth_role", None)
+        st.session_state.pop("role", None)
+        st.session_state.messages = []
+        st.session_state.can_upload = False
+        st.rerun()
 
 # A new role starts a fresh chat, so one role's answers are never shown to another.
 if st.session_state.get("role") != role:

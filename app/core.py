@@ -1,5 +1,5 @@
 """All the logic in one file: read files -> chunk -> SQLite -> BM25 search -> Groq answer."""
-import os, re, sqlite3, collections
+import os, re, hmac, sqlite3, collections
 import requests
 import pymupdf, docx
 from rank_bm25 import BM25Okapi
@@ -17,6 +17,12 @@ PREFERRED = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.6-27b",
              "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
 
 ROLES = ["intern", "staff", "hr", "admin"]
+DEFAULT_ROLE_PASSWORDS = {
+    "intern": "intern123",
+    "staff": "staff123",
+    "hr": "hr123",
+    "admin": "admin123",
+}
 ACCESS = {                              # access level -> roles allowed to read it
     "public": ["intern", "staff", "hr", "admin"],
     "internal": ["staff", "hr", "admin"],
@@ -45,6 +51,24 @@ def get_secret(name, clean=False):
         return None
     value = str(value)
     return re.sub(r"\s+", "", value).strip("\"'") if clean else value
+
+
+def get_role_password(role):
+    """Return configured password for `role` (ROLE_PASSWORD_<ROLE>) or its predefined default."""
+    if role not in ROLES:
+        return None
+    custom = get_secret(f"ROLE_PASSWORD_{role.upper()}")
+    if custom is not None and str(custom).strip() != "":
+        return str(custom)
+    return DEFAULT_ROLE_PASSWORDS.get(role)
+
+
+def verify_role_password(role, password):
+    """Constant-time check for a role password."""
+    expected = get_role_password(role)
+    if not expected or not isinstance(password, str) or not password:
+        return False
+    return hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8"))
 
 
 # ---------------- database ----------------
