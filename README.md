@@ -8,6 +8,10 @@ Stack: Streamlit + SQLite (BM25 search) + Groq LLM. Deploy: GitHub → Streamlit
 ```
 LLM_API_KEY = "gsk_...apni_nayi_key..."
 UPLOAD_PASSWORD = "koi-password"
+
+# Optional: OpenRouter fallback (jab Groq ki requests limit/429 hit ho jaye to auto-failover hoga)
+OPENROUTER_API_KEY = "sk-or-v1-..."
+# OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct"
 ```
 Main file path: `app/demo.py`
 

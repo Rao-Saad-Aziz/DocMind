@@ -172,12 +172,46 @@ def search(question, role, k=5):
     return [chunks[i] for i in best if scores[i] > 0]
 
 
-# ---------------- Groq LLM ----------------
+# ---------------- LLM Providers (Groq with OpenRouter Fallback) ----------------
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+
+
 def _headers():
     key = get_secret("LLM_API_KEY", clean=True)
     if not key:
-        raise RuntimeError("LLM_API_KEY is missing. Add it in the app's Secrets.")
+        return None
     return {"Authorization": f"Bearer {key}"}
+
+
+def _openrouter_headers():
+    key = get_secret("OPENROUTER_API_KEY", clean=True)
+    if not key:
+        return None
+    return {
+        "Authorization": f"Bearer {key}",
+        "HTTP-Referer": "https://github.com/docmind",
+        "X-Title": "Cortex DocMind",
+    }
+
+
+def _call_openrouter(prompt, system):
+    headers = _openrouter_headers()
+    if not headers:
+        raise RuntimeError("OpenRouter API key is missing.")
+    model = get_secret("OPENROUTER_MODEL", clean=True) or "meta-llama/llama-3.3-70b-instruct"
+    body = {
+        "model": model,
+        "temperature": 0,
+        "max_tokens": 2000,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt}
+        ]
+    }
+    r = requests.post(f"{OPENROUTER_URL}/chat/completions", headers=headers, json=body, timeout=60)
+    if not r.ok:
+        raise RuntimeError(f"OpenRouter error {r.status_code}: {r.text[:300]}")
+    return r.json()["choices"][0]["message"].get("content") or ""
 
 
 _model = {}
@@ -189,7 +223,10 @@ def pick_model():
     if name:
         return name
     if "name" not in _model:
-        r = requests.get(f"{GROQ_URL}/models", headers=_headers(), timeout=30)
+        headers = _headers()
+        if not headers:
+            return "llama-3.3-70b-versatile"
+        r = requests.get(f"{GROQ_URL}/models", headers=headers, timeout=30)
         if not r.ok:
             raise RuntimeError(f"Groq error {r.status_code}: {r.text[:300]}")
         ids = [m["id"] for m in r.json()["data"]]
@@ -201,15 +238,37 @@ def pick_model():
 
 
 def llm(prompt, system):
-    model = pick_model()
-    body = {"model": model, "temperature": 0, "max_tokens": 2000,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
-    if "gpt-oss" in model:
-        body["reasoning_effort"] = "low"          # gpt-oss thinks first; keep it short so the answer is not cut off
-    r = requests.post(f"{GROQ_URL}/chat/completions", headers=_headers(), json=body, timeout=60)
-    if not r.ok:
-        raise RuntimeError(f"Groq error {r.status_code}: {r.text[:300]}")
-    return r.json()["choices"][0]["message"].get("content") or ""
+    groq_headers = _headers()
+    or_headers = _openrouter_headers()
+
+    if not groq_headers and not or_headers:
+        raise RuntimeError("No LLM API key found. Add LLM_API_KEY (Groq) or OPENROUTER_API_KEY in Secrets/.env.")
+
+    # Primary: Groq API
+    if groq_headers:
+        try:
+            model = pick_model()
+            body = {"model": model, "temperature": 0, "max_tokens": 2000,
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
+            if "gpt-oss" in model:
+                body["reasoning_effort"] = "low"          # gpt-oss thinks first; keep it short so the answer is not cut off
+            r = requests.post(f"{GROQ_URL}/chat/completions", headers=groq_headers, json=body, timeout=60)
+
+            # If rate limited (429) or overloaded and OpenRouter is configured, fallback to OpenRouter
+            if r.status_code == 429 or (r.status_code in (500, 502, 503, 504) and or_headers):
+                if or_headers:
+                    return _call_openrouter(prompt, system)
+            if not r.ok:
+                raise RuntimeError(f"Groq error {r.status_code}: {r.text[:300]}")
+            return r.json()["choices"][0]["message"].get("content") or ""
+        except Exception as e:
+            # If Groq fails (network error, rate limit, timeout) and OpenRouter is configured, fallback
+            if or_headers:
+                return _call_openrouter(prompt, system)
+            raise e
+
+    # Fallback to OpenRouter if Groq is not configured
+    return _call_openrouter(prompt, system)
 
 
 def normalize_citations(text):
@@ -234,14 +293,30 @@ def answer(question, chunks):
 def check_llm():
     """Plain-language report for the 'Check LLM connection' button. Never shows the key itself."""
     key = get_secret("LLM_API_KEY", clean=True)
-    if not key:
-        return "No LLM_API_KEY found. Add it in Manage app -> Settings -> Secrets."
-    info = f"Key found: {len(key)} characters, starts with gsk_: {key.startswith('gsk_')}. "
-    try:
-        r = requests.get(f"{GROQ_URL}/models", headers=_headers(), timeout=30)
-    except Exception as e:
-        return info + f"Could not reach Groq: {e}"
-    if not r.ok:
-        return info + f"Groq answered {r.status_code}: {r.text[:200]}"
-    ids = sorted(m["id"] for m in r.json()["data"])
-    return info + f"Key works. Models available: {', '.join(ids)}. This app will use: {pick_model()}"
+    or_key = get_secret("OPENROUTER_API_KEY", clean=True)
+
+    if not key and not or_key:
+        return "No LLM_API_KEY or OPENROUTER_API_KEY found. Add it in Manage app -> Settings -> Secrets or .env."
+
+    report = []
+    if key:
+        info = f"Groq Key found ({len(key)} chars, starts with gsk_: {key.startswith('gsk_')}). "
+        try:
+            r = requests.get(f"{GROQ_URL}/models", headers=_headers(), timeout=30)
+            if r.ok:
+                ids = sorted(m["id"] for m in r.json()["data"])
+                info += f"Groq works. Available models: {len(ids)}. Active model: {pick_model()}."
+            else:
+                info += f"Groq answered {r.status_code}: {r.text[:200]}"
+        except Exception as e:
+            info += f"Could not reach Groq: {e}"
+        report.append(info)
+
+    if or_key:
+        or_model = get_secret("OPENROUTER_MODEL", clean=True) or "meta-llama/llama-3.3-70b-instruct"
+        or_info = f"OpenRouter Fallback: Ready ({len(or_key)} chars, model: {or_model}). Will trigger automatically if Groq rate limit is reached."
+        report.append(or_info)
+    else:
+        report.append("OpenRouter Fallback: Not configured (add OPENROUTER_API_KEY to activate failover).")
+
+    return " | ".join(report)
