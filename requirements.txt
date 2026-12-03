@@ -1,6 +1,8 @@
 streamlit
 pymupdf
 python-docx
+openpyxl
+python-pptx
 rank-bm25
 requests
 numpy

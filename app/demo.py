@@ -476,7 +476,7 @@ with st.sidebar:
     with st.expander("Upload a document", expanded=False):
         password = core.get_secret("UPLOAD_PASSWORD")
         if not st.session_state.get("can_upload"):
-            st.caption("Admin password required · PDF or Word files only")
+            st.caption(f"Admin password required · {core.UPLOAD_LABEL}")
         if not password:
             st.info("Uploading is switched off. Add UPLOAD_PASSWORD in the app's Secrets to enable it.")
         elif not st.session_state.get("can_upload"):
@@ -487,7 +487,12 @@ with st.sidebar:
                     st.rerun()
                 st.error("Wrong password.")
         else:
-            f = st.file_uploader("Choose a PDF or Word file", type=["pdf", "docx"], key="upload_file")
+            if not core.ocr_available():
+                st.warning("Image OCR is off on this computer: PNG/JPG files will be saved, "
+                           "but their text cannot be read. Install Tesseract OCR "
+                           "(winget install UB-Mannheim.TesseractOCR) and restart the app.")
+            f = st.file_uploader("Choose a file", type=core.UPLOAD_TYPES, key="upload_file",
+                                 help=f"Supported: {core.UPLOAD_LABEL}.")
             dept = st.text_input("Department", "HR", key="upload_dept",
                                  help="Used to group the document in the index.")
             access = st.selectbox("Who can read it?", list(core.ACCESS), key="upload_access",
@@ -495,20 +500,29 @@ with st.sidebar:
                                   help="public = everyone · internal = staff and above · confidential = HR/admin only")
             if f and st.button("Index document", use_container_width=True, type="primary",
                                help="Saves the file and adds it to the search index."):
-                try:
-                    os.makedirs(core.DOCS_DIR, exist_ok=True)
-                    path = os.path.join(core.DOCS_DIR, os.path.basename(f.name))
-                    with open(path, "wb") as fh:
-                        fh.write(f.getvalue())
-                    with st.spinner("Reading and indexing the document..."):
-                        result = core.add_file(path, dept, access)
-                        st.session_state.index_report = core.seed()
-                    st.session_state.flash = (f"Indexed {result['chunks']} chunks from "
-                                              f"{result['file']}.")
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"Could not index **{f.name}**: {type(e).__name__}: {e}")
-                    st.code("\n".join(traceback.format_exc().strip().splitlines()[-12:]), language="text")
+                if os.path.basename(f.name).lower() == "metadata.json":
+                    st.error("The name 'metadata.json' is reserved for app settings. Please rename the file.")
+                else:
+                    try:
+                        os.makedirs(core.DOCS_DIR, exist_ok=True)
+                        path = os.path.join(core.DOCS_DIR, os.path.basename(f.name))
+                        with open(path, "wb") as fh:
+                            fh.write(f.getvalue())
+                        with st.spinner("Reading and indexing the document..."):
+                            result = core.add_file(path, dept, access)
+                            st.session_state.index_report = core.seed()
+                        if result["chunks"]:
+                            st.session_state.flash = {"type": "success",
+                                                      "text": f"Indexed {result['chunks']} chunks from {result['file']}."}
+                        else:
+                            extra = (" OCR (Tesseract) is not installed on this computer."
+                                     if not core.ocr_available() else "")
+                            st.session_state.flash = {"type": "warning",
+                                                      "text": f"{result['file']} was saved, but no readable text was found.{extra}"}
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Could not index **{f.name}**: {type(e).__name__}: {e}")
+                        st.code("\n".join(traceback.format_exc().strip().splitlines()[-12:]), language="text")
             if st.button("Lock uploads", use_container_width=True,
                          help="Ask for the admin password again before the next upload."):
                 st.session_state.can_upload = False
@@ -616,7 +630,10 @@ st.markdown(
 )
 
 if flash:
-    st.success(flash)
+    if isinstance(flash, dict):
+        (st.success if flash.get("type") == "success" else st.warning)(flash["text"])
+    else:
+        st.success(flash)
 if report.get("errors"):
     st.error("Some documents could not be indexed. Open **Document indexing** in the sidebar "
              "to see the file name and the exact error.")

@@ -1,5 +1,6 @@
 """All the logic in one file: read files -> chunk -> SQLite -> BM25 search -> Groq answer."""
 import os, re, hmac, sqlite3, collections, time, traceback
+import html as htmllib
 import requests
 import pymupdf, docx
 from rank_bm25 import BM25Okapi
@@ -13,6 +14,13 @@ import io
 from PIL import Image
 try:
     import pytesseract
+    if os.name == "nt":                       # Windows: common install locations
+        for _tess in (r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+                      r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+                      os.path.expandvars(r"%LOCALAPPDATA%\Programs\Tesseract-OCR\tesseract.exe")):
+            if os.path.exists(_tess):
+                pytesseract.pytesseract.tesseract_cmd = _tess
+                break
 except ImportError:
     pytesseract = None
 
@@ -21,6 +29,14 @@ DB_PATH = "data/docmind.db"            # the small SQLite database (created auto
 GROQ_URL = "https://api.groq.com/openai/v1"
 PREFERRED = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.6-27b",
              "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+
+# File types the app can read. Images are read with OCR (Tesseract).
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+TEXT_EXTS = {".txt", ".md", ".csv", ".log", ".json", ".html", ".htm"}
+OFFICE_EXTS = {".pdf", ".docx", ".xlsx", ".pptx"}
+SUPPORTED_EXTS = IMAGE_EXTS | TEXT_EXTS | OFFICE_EXTS
+UPLOAD_TYPES = sorted(e.lstrip(".") for e in SUPPORTED_EXTS)
+UPLOAD_LABEL = "PDF, Word, Excel, PowerPoint, images (PNG/JPG/JFIF/WEBP) and text files"
 
 ROLES = ["intern", "staff", "hr", "admin"]
 DEFAULT_ROLE_PASSWORDS = {
@@ -108,10 +124,56 @@ def ocr_page(page):
     return pytesseract.image_to_string(img)       # Urdu ke liye: lang="eng+urd"
 
 
+def split_text(text, size=3000):
+    """Text ko 3000-character 'pages' mein todta hai (Word/text files ke liye)."""
+    text = text.replace("\x00", " ")
+    if not text.strip():
+        return [(1, "")]
+    return [(i + 1, text[j:j + size]) for i, j in enumerate(range(0, len(text), size))]
+
+
+def read_text_file(path):
+    """Read a text-like file, trying the usual encodings."""
+    for enc in ("utf-8-sig", "utf-16", "cp1252"):
+        try:
+            with open(path, "r", encoding=enc) as fh:
+                return fh.read()
+        except (UnicodeError, LookupError):
+            continue
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def ocr_image(path):
+    """Image (PNG/JPG/JFIF/WEBP...) ka text Tesseract se nikalta hai."""
+    if pytesseract is None:
+        raise RuntimeError("OCR is not installed (pip install pytesseract + tesseract-ocr).")
+    img = Image.open(path)
+    if getattr(img, "is_animated", False):
+        img.seek(0)                                  # GIF: pehla frame
+    img = img.convert("RGB")
+    if img.width < 900:                              # chhoti image: 2x bara kar ke behtar OCR
+        img = img.resize((img.width * 2, img.height * 2))
+    return pytesseract.image_to_string(img)          # Urdu ke liye: lang="eng+urd"
+
+
+def ocr_available():
+    """True agar Tesseract install hai (images/scanned PDFs ka text nikal sakte hain)."""
+    if pytesseract is None:
+        return False
+    try:
+        pytesseract.get_tesseract_version()
+        return True
+    except Exception:
+        return False
+
+
 def read_pages(path, warnings=None):
-    """[(page_number, text)]. Word files have no pages, so every 3000 characters counts as one."""
+    """[(page_number, text)] for PDF, Word, Excel, PowerPoint, images and text files."""
     warnings = warnings if warnings is not None else []
-    if path.lower().endswith(".pdf"):
+    ext = os.path.splitext(path)[1].lower()
+
+    if ext == ".pdf":
         out = []
         for i, page in enumerate(pymupdf.open(path), 1):
             text = page.get_text()
@@ -123,8 +185,73 @@ def read_pages(path, warnings=None):
                     print(f"OCR failed on page {i}: {e}")
             out.append((i, text))
         return out
-    text = "\n".join(p.text for p in docx.Document(path).paragraphs)
-    return [(i + 1, text[j:j + 3000]) for i, j in enumerate(range(0, len(text), 3000))]
+
+    if ext in IMAGE_EXTS:
+        try:
+            text = ocr_image(path)
+        except Exception as e:
+            warnings.append(f"OCR failed for {os.path.basename(path)}: {type(e).__name__}: {e}")
+            print(f"OCR failed for {path}: {e}")
+            text = ""
+        if len(text.strip()) < 20:
+            warnings.append(f"No readable text found in {os.path.basename(path)}. "
+                            "Use a sharper image or install Tesseract OCR.")
+        return [(1, text)]
+
+    if ext == ".docx":
+        document = docx.Document(path)
+        parts = [p.text for p in document.paragraphs]
+        for table in document.tables:                    # tables bhi parh lo
+            for row in table.rows:
+                parts.append(" | ".join(cell.text for cell in row.cells))
+        return split_text("\n".join(parts))
+
+    if ext == ".xlsx":
+        try:
+            import openpyxl
+        except ImportError:
+            raise RuntimeError("Excel files need openpyxl (pip install openpyxl).")
+        workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        pages = []
+        for i, sheet in enumerate(workbook.worksheets, 1):
+            lines = []
+            for row in sheet.iter_rows(values_only=True):
+                cells = [str(c) for c in row if c not in (None, "")]
+                if cells:
+                    lines.append(" | ".join(cells))
+            pages.append((i, f"Sheet: {sheet.title}\n" + "\n".join(lines)))
+        workbook.close()
+        return pages
+
+    if ext == ".pptx":
+        try:
+            from pptx import Presentation
+        except ImportError:
+            raise RuntimeError("PowerPoint files need python-pptx (pip install python-pptx).")
+        slides = []
+        for i, slide in enumerate(Presentation(path).slides, 1):
+            parts = []
+            for shape in slide.shapes:
+                if getattr(shape, "has_text_frame", False):
+                    parts.append(shape.text_frame.text)
+                if getattr(shape, "has_table", False):
+                    for row in shape.table.rows:
+                        parts.append(" | ".join(cell.text for cell in row.cells))
+            slides.append((i, "\n".join(parts)))
+        return slides
+
+    if ext in TEXT_EXTS:
+        text = read_text_file(path)
+        if ext in (".html", ".htm"):
+            text = re.sub(r"(?is)<(script|style).*?</\1>", " ", text)
+            text = re.sub(r"(?s)<[^>]+>", " ", text)
+            text = htmllib.unescape(text)
+            text = re.sub(r"[ \t]+", " ", text)
+        if not text.strip():
+            warnings.append(f"{os.path.basename(path)} is empty.")
+        return split_text(text)
+
+    raise RuntimeError(f"Unsupported file type: {ext or 'no extension'}")
 
 def strip_repeated(pages):
     """Remove headers/footers: short lines that appear on over half of the pages."""
@@ -205,7 +332,8 @@ def seed(force=False):
     meta = json.load(open(meta_path, encoding="utf-8")) if os.path.exists(meta_path) else {}
     known = {d["name"] for d in query("SELECT name FROM docs")}
     has_dir = os.path.isdir(DOCS_DIR)
-    files = ([f for f in sorted(os.listdir(DOCS_DIR)) if f.lower().endswith((".pdf", ".docx"))]
+    files = ([f for f in sorted(os.listdir(DOCS_DIR))
+              if os.path.splitext(f)[1].lower() in SUPPORTED_EXTS and f.lower() != "metadata.json"]
              if has_dir else [])
 
     # Drop database entries for files that were deleted from data/docs.

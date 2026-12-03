@@ -27,6 +27,8 @@ Rate limit bachane ke liye: `EMBED_BATCH_SIZE=100` (ek request mein 100 texts), 
 
 ## Notes
 - Documents `data/docs/` mein rakho (GitHub par) — har start par database mein load hote hain.
+- Supported formats: **PDF, DOCX, XLSX, PPTX, TXT, MD, CSV, JSON, HTML, PNG, JPG/JPEG/JFIF, WEBP, BMP, TIFF, GIF**. Images ka text OCR (Tesseract) se nikalta hai — Streamlit Cloud par `packages.txt` ise install karta hai.
+- Windows par local OCR ke liye Tesseract install karo: `winget install UB-Mannheim.TesseractOCR` (install ke baad app restart karo).
 - App se upload hui files Streamlit Cloud par reboot ke baad chali jati hain (ephemeral); permanent rakhni hon to GitHub `data/docs` mein daalo.
 - `data/docs/metadata.json`: {"file.pdf": {"department": "HR", "access": "public|internal|confidential"}}
 - Evaluation: `python app/evaluate.py dev` (data/eval/questions.csv chahiye).
