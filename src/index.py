@@ -3,18 +3,22 @@ Usage: python -m src.index        (re-indexes everything in data/docs)"""
 import os, json
 from functools import lru_cache
 import numpy as np
-from src.config import embedder, DOCS_DIR, INDEX_DIR
+from src.config import embedder, DOCS_DIR, INDEX_DIR, EMBED_DIM
 from src.ingest import ingest_file, load_all, load_meta
 
 CHUNKS_FILE = os.path.join(INDEX_DIR, "chunks.json")    # text + page + doc + allowed_roles
-VECTORS_FILE = os.path.join(INDEX_DIR, "vectors.npy")   # one 384-number vector per chunk, same order
+VECTORS_FILE = os.path.join(INDEX_DIR, "vectors.npy")   # one EMBED_DIM-number vector per chunk, same order
+
+
+def empty_vectors(dim=EMBED_DIM):
+    return np.zeros((0, dim), dtype=np.float32)
 
 
 @lru_cache
 def load():
     """Return (chunks, vectors). Empty if nothing has been indexed yet."""
     if not os.path.exists(CHUNKS_FILE):
-        return [], np.zeros((0, 384))
+        return [], empty_vectors()
     return json.load(open(CHUNKS_FILE, encoding="utf-8")), np.load(VECTORS_FILE)
 
 
@@ -39,9 +43,18 @@ def add_document(path, department="general", access="internal"):
     new, empty = ingest_file(path, department, access)
     old, old_vecs = load()
     keep = [i for i, c in enumerate(old) if c["doc"] != name]      # drop the old copy of this file
-    chunks = [old[i] for i in keep] + new
-    vectors = np.vstack([old_vecs[keep], embed(new)]) if new else old_vecs[keep]
-    save(chunks, vectors)
+    kept_chunks, kept_vecs = [old[i] for i in keep], old_vecs[keep]
+    new_vecs = embed(new) if new else empty_vectors()
+
+    # If the embedding model/dimension changed, old vectors cannot be mixed with new ones.
+    if kept_vecs.size and new_vecs.size and kept_vecs.shape[1] != new_vecs.shape[1]:
+        kept_vecs = embed(kept_chunks)                             # re-embed with the new model
+
+    if len(new_vecs) and len(kept_vecs):
+        vectors = np.vstack([kept_vecs, new_vecs])
+    else:
+        vectors = new_vecs if len(new_vecs) else kept_vecs
+    save(kept_chunks + new, vectors)
     return len(new), empty
 
 
@@ -59,4 +72,5 @@ if __name__ == "__main__":
     if not chunks:
         raise SystemExit("No chunks found. Put files in data/docs/ first.")
     save(chunks, embed(chunks))
-    print(f"Indexed {len(chunks)} chunks into {INDEX_DIR}/")
+    from src.config import EMBED_PROVIDER, EMBED_MODEL
+    print(f"Indexed {len(chunks)} chunks into {INDEX_DIR}/ using {EMBED_PROVIDER}:{EMBED_MODEL}")

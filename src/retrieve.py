@@ -43,7 +43,12 @@ def vector_search(question, role, k=20):
     docs, vectors = visible(role)
     if not docs:
         return []
-    q = embedder().encode(question, normalize_embeddings=True)
+    q = embedder().encode(question, normalize_embeddings=True, task_type="RETRIEVAL_QUERY")
+    if vectors.size and vectors.shape[1] != q.shape[0]:
+        raise RuntimeError(
+            f"Index has {vectors.shape[1]}-dim vectors but the current model returns {q.shape[0]} dims. "
+            "Run: python -m src.index"
+        )
     scores = vectors @ q                        # cosine similarity (vectors are normalized)
     best = scores.argsort()[::-1][:k]
     return [docs[i] for i in best]
@@ -53,7 +58,11 @@ def rerank(question, chunks, k=5):
     """A cross-encoder reads question + chunk together: slower but more accurate than vectors."""
     if not chunks:
         return []
-    scores = reranker().predict([(question, c["text"]) for c in chunks])
+    try:
+        scores = reranker().predict([(question, c["text"]) for c in chunks])
+    except Exception as e:                       # cross-encoder not installed / download failed
+        print(f"Reranker unavailable ({e}); keeping vector order.")
+        return chunks[:k]
     ranked = sorted(zip(scores, chunks), key=lambda pair: pair[0], reverse=True)
     return [c for _, c in ranked][:k]
 

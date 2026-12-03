@@ -3,5 +3,6 @@ pymupdf
 python-docx
 rank-bm25
 requests
+numpy
 python-dotenv
 

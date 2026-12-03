@@ -17,6 +17,14 @@ OPENROUTER_API_KEY = "sk-or-v1-..."
 ```
 Main file path: `app/demo.py`
 
+## Gemini embeddings (optional, `src/` pipeline)
+Bina koi package install kiye, hosted Gemini embeddings use kar sakte hain:
+1. Free key lo: https://aistudio.google.com/apikey
+2. `.env` (ya Streamlit Secrets) mein `GEMINI_API_KEY=...` daalo. Key milte hi provider automatically Gemini ho jata hai.
+3. Ek dafa index banao: `python -m src.index`
+
+Rate limit bachane ke liye: `EMBED_BATCH_SIZE=100` (ek request mein 100 texts), index baar-baar rebuild na karo, aur 429 aane par code khud backoff/retry karta hai. `EMBED_DIM=768` sirf vectors chhote rakhta hai (disk/memory). Embedding provider ya key badalne par ek dafa `python -m src.index` chalao — ye index ko naye model ke hisaab se dobara bana deta hai.
+
 ## Notes
 - Documents `data/docs/` mein rakho (GitHub par) — har start par database mein load hote hain.
 - App se upload hui files Streamlit Cloud par reboot ke baad chali jati hain (ephemeral); permanent rakhni hon to GitHub `data/docs` mein daalo.

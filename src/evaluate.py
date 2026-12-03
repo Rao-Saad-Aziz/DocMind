@@ -3,7 +3,7 @@ Usage: python -m src.evaluate dev     (tune on this)
        python -m src.evaluate test    (report this)"""
 import sys, json, time
 import numpy as np, pandas as pd
-from src.config import QUESTIONS, CHUNK_SIZE, OVERLAP, EMBED_MODEL, RERANK_MODEL, LLM_MODEL
+from src.config import QUESTIONS, CHUNK_SIZE, OVERLAP, EMBED_PROVIDER, EMBED_MODEL, RERANK_MODEL, LLM_MODEL
 from src.retrieve import search
 from src.answer import answer, llm, NOT_FOUND
 
@@ -58,7 +58,8 @@ def main(split):
     # Log every run so anyone can repeat it
     with open("data/eval/runs.jsonl", "a") as f:
         f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "split": split,
-                            "chunk_size": CHUNK_SIZE, "overlap": OVERLAP, "embed": EMBED_MODEL,
+                            "chunk_size": CHUNK_SIZE, "overlap": OVERLAP,
+                            "embed_provider": EMBED_PROVIDER, "embed": EMBED_MODEL,
                             "rerank": RERANK_MODEL, "llm": LLM_MODEL,
                             "results": table.to_dict("records"), **extra}) + "\n")
 

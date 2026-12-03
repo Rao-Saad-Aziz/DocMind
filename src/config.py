@@ -8,13 +8,26 @@ load_dotenv(override=True)
 # On Streamlit Community Cloud the keys live in "Secrets", not in .env: copy them into the environment.
 try:
     import streamlit as st
-    for _k in ("LLM_API_KEY", "UPLOAD_PASSWORD", "LLM_MODEL", "OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_API_URL"):
-        if _k not in os.environ and _k in st.secrets:
+    for _k in ("LLM_API_KEY", "UPLOAD_PASSWORD", "LLM_MODEL", "OPENROUTER_API_KEY", "OPENROUTER_MODEL",
+               "OPENROUTER_API_URL", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_URL",
+               "EMBED_PROVIDER", "EMBED_MODEL", "EMBED_DIM", "EMBED_BATCH_SIZE"):
+        if not os.environ.get(_k) and _k in st.secrets:
             os.environ[_k] = str(st.secrets[_k])
 except Exception:
     pass                                   # no Streamlit or no secrets: just use .env / environment
 
-EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"   # 384-dim vectors
+# Embeddings: Gemini (hosted, no local download) or local sentence-transformers.
+# Provider auto-switches to Gemini as soon as GEMINI_API_KEY is present; set EMBED_PROVIDER=local to override.
+_embed_provider = (os.getenv("EMBED_PROVIDER") or "").strip().lower()
+if not _embed_provider:
+    _embed_provider = "gemini" if (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")) else "local"
+EMBED_PROVIDER = _embed_provider
+EMBED_MODEL = os.getenv("EMBED_MODEL") or (
+    "gemini-embedding-001" if EMBED_PROVIDER == "gemini" else "sentence-transformers/all-MiniLM-L6-v2")
+EMBED_DIM = int(os.getenv("EMBED_DIM") or ("768" if EMBED_PROVIDER == "gemini" else "384"))
+EMBED_BATCH_SIZE = int(os.getenv("EMBED_BATCH_SIZE") or "100")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+GEMINI_API_URL = os.getenv("GEMINI_API_URL") or "https://generativelanguage.googleapis.com/v1beta"
 RERANK_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 # Primary LLM: hosted Groq API (or local Ollama if no keys provided).
 LLM_API_KEY = os.getenv("LLM_API_KEY")
@@ -43,8 +56,15 @@ ACCESS = {
 
 @lru_cache
 def embedder():
-    from sentence_transformers import SentenceTransformer
-    return SentenceTransformer(EMBED_MODEL)
+    from src.embeddings import GeminiEmbedder, LocalEmbedder
+    if EMBED_PROVIDER == "gemini":
+        if not GEMINI_API_KEY:
+            raise RuntimeError(
+                "GEMINI_API_KEY is not set. Get a free key at https://aistudio.google.com/apikey, "
+                "add it to .env (or Streamlit Secrets), then run: python -m src.index"
+            )
+        return GeminiEmbedder(GEMINI_API_KEY, EMBED_MODEL, EMBED_DIM, EMBED_BATCH_SIZE, GEMINI_API_URL)
+    return LocalEmbedder(EMBED_MODEL)
 
 
 @lru_cache
