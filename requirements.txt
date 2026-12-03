@@ -5,4 +5,5 @@ rank-bm25
 requests
 numpy
 python-dotenv
-
+pytesseract
+pillow

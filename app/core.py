@@ -9,6 +9,12 @@ try:
     load_dotenv(override=True)
 except ImportError:
     pass
+import io
+from PIL import Image
+try:
+    import pytesseract
+except ImportError:
+    pytesseract = None
 
 DOCS_DIR = "data/docs"                 # PDFs and Word files that live in GitHub (always loaded at start)
 DB_PATH = "data/docmind.db"            # the small SQLite database (created automatically)
@@ -95,13 +101,28 @@ def query(sql, args=()):
 
 
 # ---------------- reading and chunking ----------------
+def ocr_page(page):
+    """Scanned page ko tasveer bana kar Tesseract se text nikalta hai."""
+    pix = page.get_pixmap(dpi=200)
+    img = Image.open(io.BytesIO(pix.tobytes("png")))
+    return pytesseract.image_to_string(img)       # Urdu ke liye: lang="eng+urd"
+
+
 def read_pages(path):
     """[(page_number, text)]. Word files have no pages, so every 3000 characters counts as one."""
     if path.lower().endswith(".pdf"):
-        return [(i, p.get_text()) for i, p in enumerate(pymupdf.open(path), 1)]
+        out = []
+        for i, page in enumerate(pymupdf.open(path), 1):
+            text = page.get_text()
+            if len(text.strip()) < 20 and pytesseract:      # text nahi mila => scanned page
+                try:
+                    text = ocr_page(page)
+                except Exception as e:
+                    print(f"OCR failed on page {i}: {e}")
+            out.append((i, text))
+        return out
     text = "\n".join(p.text for p in docx.Document(path).paragraphs)
     return [(i + 1, text[j:j + 3000]) for i, j in enumerate(range(0, len(text), 3000))]
-
 
 def strip_repeated(pages):
     """Remove headers/footers: short lines that appear on over half of the pages."""
