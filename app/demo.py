@@ -110,25 +110,93 @@ mark { background:#fff3bf; color:#111827; padding:0 3px; border-radius:4px; }
 [data-testid="stSidebar"] [data-testid="stBaseButton-primaryFormSubmit"] * {
   color:#fff !important; fill:#fff !important;
 }
-[data-testid="stSidebar"] [data-baseweb="select"] > div,
-[data-testid="stSidebar"] [data-baseweb="input"] > div {
-  background:#fff !important; border-color:rgba(255,255,255,.25) !important;
+/* sidebar widgets: dark surfaces, never white */
+[data-testid="stSidebar"] [data-testid="stTextInputRootElement"],
+[data-testid="stSidebar"] [data-testid="stSelectbox"] [role="group"] {
+  background:rgba(255,255,255,.09) !important;
+  border:1px solid rgba(255,255,255,.22) !important;
+  border-radius:10px !important;
 }
-[data-testid="stSidebar"] [data-baseweb="select"] *,
-[data-testid="stSidebar"] [data-baseweb="input"] input { color:#0f172a !important; }
-[data-testid="stSidebar"] input::placeholder { color:#94a3b8 !important; }
+[data-testid="stSidebar"] [data-testid="stTextInputField"],
+[data-testid="stSidebar"] [data-testid="stSelectbox"] input {
+  background:transparent !important; color:#eaf2fb !important;
+}
+[data-testid="stSidebar"] [data-testid="stTextInputField"]::placeholder { color:#93a9c4 !important; }
+[data-testid="stSidebar"] [data-testid="stTextInputRootElement"] button,
+[data-testid="stSidebar"] [data-testid="stSelectbox"] button { color:#cfe0f3 !important; }
+[data-testid="stSidebar"] [data-testid="stTextInputRootElement"] svg,
+[data-testid="stSidebar"] [data-testid="stSelectbox"] svg { fill:#cfe0f3 !important; }
+[data-testid="stSidebar"] [data-testid="stTextInputRootElement"]:focus-within,
+[data-testid="stSidebar"] [data-testid="stSelectbox"] [role="group"]:focus-within {
+  border-color:#5ea0ff !important; box-shadow:0 0 0 3px rgba(94,160,255,.22) !important;
+}
+
+/* sidebar panels (expanders) */
 [data-testid="stSidebar"] [data-testid="stExpander"] {
-  background:rgba(255,255,255,.05) !important; border:1px solid rgba(255,255,255,.14) !important;
+  background:rgba(255,255,255,.05) !important;
+  border:1px solid rgba(255,255,255,.14) !important; border-radius:12px !important;
+  overflow:hidden;
+}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary {
+  background:rgba(255,255,255,.07) !important; border-radius:10px !important;
+  transition:background .15s ease;
+}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover {
+  background:rgba(255,255,255,.14) !important;
 }
 [data-testid="stSidebar"] [data-testid="stExpander"] summary,
 [data-testid="stSidebar"] [data-testid="stExpander"] summary * {
   color:#eaf2fb !important; fill:#eaf2fb !important;
 }
-[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {
-  background:#fff !important; border:1px dashed #cbd5e1 !important;
+/* open panel gets a clear blue/teal tint instead of white */
+[data-testid="stSidebar"] details[open] > summary {
+  background:linear-gradient(135deg, rgba(37,99,235,.62), rgba(15,157,138,.42)) !important;
+  border-radius:10px 10px 0 0 !important;
 }
-[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] * { color:#334155 !important; }
+[data-testid="stSidebar"] details[open] > summary:hover {
+  filter:brightness(1.1);
+}
+[data-testid="stSidebar"] details[open] {
+  background:linear-gradient(180deg, rgba(37,99,235,.16), rgba(15,157,138,.08)) !important;
+  border-color:rgba(94,160,255,.5) !important;
+  box-shadow:0 10px 26px rgba(0,0,0,.22);
+}
+[data-testid="stSidebar"] details[open] > summary + div,
+[data-testid="stSidebar"] details[open] [data-testid="stExpanderDetails"] {
+  background:transparent !important;
+}
+
+/* file uploader inside the dark sidebar */
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {
+  background:rgba(255,255,255,.06) !important;
+  border:1px dashed rgba(255,255,255,.35) !important; border-radius:10px !important;
+}
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] * { color:#d6e4f5 !important; }
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button {
+  background:rgba(255,255,255,.14) !important; color:#fff !important;
+  border:1px solid rgba(255,255,255,.32) !important;
+}
+[data-testid="stSidebar"] [data-testid="stFileUploaderFile"] {
+  background:rgba(255,255,255,.08) !important; border:1px solid rgba(255,255,255,.18) !important;
+}
+[data-testid="stSidebar"] [data-testid="stFileUploaderFile"] * { color:#eaf2fb !important; }
 [data-testid="stSidebar"] [data-testid="stAlert"] * { color:#0f172a !important; }
+
+/* dropdown menus (role selector, access level) */
+[role="listbox"] {
+  background:#0e2a47 !important; color:#eaf2fb !important;
+  border:1px solid rgba(255,255,255,.18) !important; border-radius:12px !important;
+}
+[role="listbox"] [role="option"] { color:#eaf2fb !important; }
+[role="listbox"] [role="option"]:hover,
+[role="listbox"] [role="option"][aria-selected="true"] {
+  background:linear-gradient(135deg, rgba(37,99,235,.65), rgba(15,157,138,.45)) !important;
+  color:#fff !important;
+}
+div:has(> [role="listbox"]) {
+  background:#0e2a47 !important; border-radius:12px !important;
+  box-shadow:0 14px 34px rgba(0,0,0,.32) !important;
+}
 
 /* sidebar building blocks */
 .dm-brand { display:flex; align-items:center; gap:.7rem; margin-bottom:1rem; }
@@ -406,8 +474,9 @@ with st.sidebar:
         st.caption("No documents are available for this role yet.")
 
     with st.expander("Upload a document", expanded=False):
-        st.caption("Admin password required · PDF or Word files only")
         password = core.get_secret("UPLOAD_PASSWORD")
+        if not st.session_state.get("can_upload"):
+            st.caption("Admin password required · PDF or Word files only")
         if not password:
             st.info("Uploading is switched off. Add UPLOAD_PASSWORD in the app's Secrets to enable it.")
         elif not st.session_state.get("can_upload"):
@@ -422,6 +491,7 @@ with st.sidebar:
             dept = st.text_input("Department", "HR", key="upload_dept",
                                  help="Used to group the document in the index.")
             access = st.selectbox("Who can read it?", list(core.ACCESS), key="upload_access",
+                                  format_func=lambda a: a.title(),
                                   help="public = everyone · internal = staff and above · confidential = HR/admin only")
             if f and st.button("Index document", use_container_width=True, type="primary",
                                help="Saves the file and adds it to the search index."):
