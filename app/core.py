@@ -1,5 +1,5 @@
 """All the logic in one file: read files -> chunk -> SQLite -> BM25 search -> Groq answer."""
-import os, re, hmac, sqlite3, collections
+import os, re, hmac, sqlite3, collections, time, traceback
 import requests
 import pymupdf, docx
 from rank_bm25 import BM25Okapi
@@ -108,8 +108,9 @@ def ocr_page(page):
     return pytesseract.image_to_string(img)       # Urdu ke liye: lang="eng+urd"
 
 
-def read_pages(path):
+def read_pages(path, warnings=None):
     """[(page_number, text)]. Word files have no pages, so every 3000 characters counts as one."""
+    warnings = warnings if warnings is not None else []
     if path.lower().endswith(".pdf"):
         out = []
         for i, page in enumerate(pymupdf.open(path), 1):
@@ -118,6 +119,7 @@ def read_pages(path):
                 try:
                     text = ocr_page(page)
                 except Exception as e:
+                    warnings.append(f"OCR failed on page {i}: {type(e).__name__}: {e}")
                     print(f"OCR failed on page {i}: {e}")
             out.append((i, text))
         return out
@@ -165,34 +167,79 @@ def chunk(pages, size=200, overlap=30):
 
 
 def add_file(path, department="General", access="internal"):
-    """Read a file and (re)store it in the database. Returns (number of chunks, pages with no text)."""
-    pages = strip_repeated(read_pages(path))
+    """Read a file and (re)store it in the database. Returns a small report used by the UI."""
+    warnings = []
+    pages = strip_repeated(read_pages(path, warnings))
     empty = [n for n, t in pages if len(t.strip()) < 20]          # scanned page: no text layer
+    if empty and pytesseract is None:
+        warnings.append("Some pages have no text and OCR is not installed (pip install pytesseract + tesseract).")
     name = os.path.basename(path)
-    con = connect()
-    con.execute("DELETE FROM chunks WHERE doc=?", (name,))
-    con.execute("INSERT OR REPLACE INTO docs VALUES(?,?,?)", (name, department, access))
     rows = chunk(pages)
-    con.executemany("INSERT INTO chunks(doc,page,page_end,access,text) VALUES(?,?,?,?,?)",
-                    [(name, p, pe, access, t) for p, pe, t in rows])
-    con.commit()
-    con.close()
-    return len(rows), empty
+    con = connect()
+    try:
+        con.execute("DELETE FROM chunks WHERE doc=?", (name,))
+        con.execute("INSERT OR REPLACE INTO docs VALUES(?,?,?)", (name, department, access))
+        con.executemany("INSERT INTO chunks(doc,page,page_end,access,text) VALUES(?,?,?,?,?)",
+                        [(name, p, pe, access, t) for p, pe, t in rows])
+        con.commit()
+    finally:
+        con.close()
+    return {"file": name, "chunks": len(rows), "pages": len(pages),
+            "pages_without_text": empty, "warnings": warnings}
 
 
-def seed():
-    """At start: load every file in data/docs that is not in the database yet (uses metadata.json if present)."""
+def index_status():
+    """Current number of documents/chunks in the database (used by the status panels)."""
+    row = query("SELECT (SELECT count(*) FROM docs) AS documents, (SELECT count(*) FROM chunks) AS chunks")
+    return row[0] if row else {"documents": 0, "chunks": 0}
+
+
+def seed(force=False):
+    """Index new files (or every file when force=True). Returns a detailed report for the UI."""
     import json
+    started = time.strftime("%Y-%m-%d %H:%M:%S")
+    report = {"started": started, "finished": started, "new": [], "skipped": [],
+              "removed": [], "errors": [], "warnings": [], "pages_without_text": 0,
+              "documents": 0, "chunks": 0}
     meta_path = os.path.join(DOCS_DIR, "metadata.json")
     meta = json.load(open(meta_path, encoding="utf-8")) if os.path.exists(meta_path) else {}
-    known = {d["name"] for d in query("SELECT doc as name FROM chunks GROUP BY doc HAVING count(*) > 0")}
-    for f in sorted(os.listdir(DOCS_DIR)) if os.path.isdir(DOCS_DIR) else []:
-        if f.lower().endswith((".pdf", ".docx")) and f not in known:
-            m = meta.get(f, {})
+    known = {d["name"] for d in query("SELECT name FROM docs")}
+    has_dir = os.path.isdir(DOCS_DIR)
+    files = ([f for f in sorted(os.listdir(DOCS_DIR)) if f.lower().endswith((".pdf", ".docx"))]
+             if has_dir else [])
+
+    # Drop database entries for files that were deleted from data/docs.
+    if has_dir:
+        for name in sorted(known - set(files)):
+            con = connect()
             try:
-                add_file(os.path.join(DOCS_DIR, f), m.get("department", "General"), m.get("access", "internal"))
-            except Exception as e:
-                print(f"Skipped {f}: {e}")        # bad file is skipped, app keeps running
+                con.execute("DELETE FROM chunks WHERE doc=?", (name,))
+                con.execute("DELETE FROM docs WHERE name=?", (name,))
+                con.commit()
+            finally:
+                con.close()
+            report["removed"].append(name)
+        known -= set(report["removed"])
+
+    for f in files:
+        if not force and f in known:
+            report["skipped"].append(f)
+            continue
+        m = meta.get(f, {})
+        try:
+            result = add_file(os.path.join(DOCS_DIR, f), m.get("department", "General"),
+                              m.get("access", "internal"))
+            report["new"].append(result)
+            report["pages_without_text"] += len(result["pages_without_text"])
+            report["warnings"].extend(result["warnings"])
+        except Exception as e:
+            print(f"Indexing failed for {f}: {e}")
+            report["errors"].append({"file": f, "error": f"{type(e).__name__}: {e}",
+                                     "traceback": traceback.format_exc()})
+
+    report.update(index_status())
+    report["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    return report
 
 
 def visible_docs(role):
