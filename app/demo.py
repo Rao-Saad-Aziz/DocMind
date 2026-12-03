@@ -166,6 +166,16 @@ mark { background:#fff3bf; color:#111827; padding:0 3px; border-radius:4px; }
   background:transparent !important;
 }
 
+/* switch-role form: blue card, never white */
+[data-testid="stSidebar"] [data-testid="stForm"] {
+  background:linear-gradient(160deg, rgba(37,99,235,.34), rgba(15,157,138,.18)) !important;
+  border:1px solid rgba(94,160,255,.45) !important;
+  border-radius:12px !important; padding:.8rem .75rem !important;
+  box-shadow:0 8px 20px rgba(0,0,0,.18);
+}
+[data-testid="stSidebar"] [data-testid="stForm"] label,
+[data-testid="stSidebar"] [data-testid="stForm"] .stMarkdown p { color:#dbe9fb !important; }
+
 /* file uploader inside the dark sidebar */
 [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {
   background:rgba(255,255,255,.06) !important;
@@ -301,7 +311,7 @@ div:has(> [role="listbox"]) {
   font-size:.73rem; color:#475569; background:#fff; border:1px solid var(--dm-border);
   padding:.22rem .58rem; border-radius:999px;
 }
-[data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > [data-testid="stForm"]) {
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > [data-testid="stForm"]) {
   width:100% !important; max-width:470px !important; margin:0 auto !important;
   padding:22px 24px !important; border-radius:16px !important;
   border:1px solid var(--dm-border) !important; border-top:3px solid var(--dm-blue) !important;
