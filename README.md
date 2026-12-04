@@ -3,6 +3,7 @@ Company documents se sawal poochho — jawab ke saath (document, page) citation.
 Role filter: intern / staff / hr / admin (confidential files intern ko kabhi nahi milti).
 Role Login: Har role password-protected hai (login aur role switch dono par password zaroori hai).
 Predefined defaults: `intern` -> `intern123`, `staff` -> `staff123`, `hr` -> `hr123`, `admin` -> `admin123` (Streamlit Secrets ya `.env` mein `ROLE_PASSWORD_INTERN`, `ROLE_PASSWORD_STAFF`, `ROLE_PASSWORD_HR`, `ROLE_PASSWORD_ADMIN` se change kar sakte hain).
+Admin login ke baad sidebar mein **Change role passwords** se kisi bhi role ka password app ke andar se change ya default par reset kiya ja sakta hai (hashed form mein `data/docmind.db` mein save hota hai).
 
 Stack: Streamlit + SQLite (BM25 search) + Groq LLM. Deploy: GitHub → Streamlit Community Cloud.
 

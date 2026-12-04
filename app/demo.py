@@ -468,6 +468,47 @@ with st.sidebar:
                 else:
                     st.error(f"Wrong password for '{selected_role}'.")
 
+    if role == "admin":
+        with st.expander("Change role passwords", expanded=False):
+            st.caption("As admin you can set a new password for any role. "
+                       "Passwords are saved hashed in the app database.")
+            pw_role = st.selectbox("Role", core.ROLES, key="pw_role",
+                                   format_func=lambda r: r.title())
+            if core.has_custom_password(pw_role):
+                st.caption(f"{pw_role.title()} currently uses a custom password.")
+            else:
+                st.caption(f"{pw_role.title()} currently uses the default / Secrets password.")
+            with st.form("change_role_password_form", clear_on_submit=True):
+                new_pw = st.text_input("New password", type="password", key="pw_new")
+                confirm_pw = st.text_input("Confirm new password", type="password", key="pw_confirm")
+                if st.form_submit_button("Update password", use_container_width=True, type="primary"):
+                    if len(new_pw) < 4:
+                        st.error("Password must be at least 4 characters.")
+                    elif new_pw != confirm_pw:
+                        st.error("The two passwords do not match.")
+                    else:
+                        try:
+                            core.set_role_password(pw_role, new_pw)
+                            st.session_state.flash = {
+                                "type": "success",
+                                "text": f"Password for {pw_role.title()} updated.",
+                            }
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Could not update password: {type(e).__name__}: {e}")
+            if core.has_custom_password(pw_role):
+                if st.button("Reset to default / Secrets password", use_container_width=True,
+                             key="pw_reset",
+                             help="Removes the custom password and restores the default/Secrets one."):
+                    core.reset_role_password(pw_role)
+                    st.session_state.flash = {
+                        "type": "success",
+                        "text": f"{pw_role.title()} password reset to the default / Secrets password.",
+                    }
+                    st.rerun()
+            st.caption("Note: passwords are stored in data/docmind.db. On hosts with an ephemeral "
+                       "disk (for example Streamlit Community Cloud) they may reset after a reboot.")
+
     st.markdown('<div class="dm-side-label">Documents</div>', unsafe_allow_html=True)
     levels = [a for a, allowed in core.ACCESS.items() if role in allowed]
     st.markdown("".join(f'<span class="dm-level {a}">{a}</span>' for a in levels), unsafe_allow_html=True)

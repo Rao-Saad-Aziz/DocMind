@@ -1,5 +1,5 @@
 """All the logic in one file: read files -> chunk -> SQLite -> BM25 search -> Groq answer."""
-import os, re, hmac, sqlite3, collections, time, traceback
+import os, re, hmac, hashlib, sqlite3, collections, time, traceback
 import html as htmllib
 import requests
 import pymupdf, docx
@@ -85,10 +85,37 @@ def get_role_password(role):
     return DEFAULT_ROLE_PASSWORDS.get(role)
 
 
+def _hash_password(password):
+    """Return a salted PBKDF2 hash in the form: algorithm$iterations$salt$digest."""
+    salt = os.urandom(16).hex()
+    iterations = 200_000
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"),
+                                 bytes.fromhex(salt), iterations).hex()
+    return f"pbkdf2_sha256${iterations}${salt}${digest}"
+
+
+def _verify_hash(password, stored):
+    """Check `password` against a hash produced by _hash_password."""
+    try:
+        algorithm, iterations, salt, digest = stored.split("$")
+        if algorithm != "pbkdf2_sha256":
+            return False
+        calculated = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"),
+                                         bytes.fromhex(salt), int(iterations)).hex()
+        return hmac.compare_digest(calculated, digest)
+    except (ValueError, TypeError):
+        return False
+
+
 def verify_role_password(role, password):
-    """Constant-time check for a role password."""
+    """Check a role password. An admin-saved override (hashed in the DB) wins over secrets/defaults."""
+    if role not in ROLES or not isinstance(password, str) or not password:
+        return False
+    stored = _get_setting(f"role_password_{role}")
+    if stored:
+        return _verify_hash(password, stored)
     expected = get_role_password(role)
-    if not expected or not isinstance(password, str) or not password:
+    if not expected:
         return False
     return hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8"))
 
@@ -98,6 +125,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS docs(name TEXT PRIMARY KEY, department TEXT, access TEXT);
 CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, doc TEXT, page INTEGER, page_end INTEGER,
                                   access TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
 
 
@@ -114,6 +142,48 @@ def query(sql, args=()):
     rows = [dict(r) for r in con.execute(sql, args).fetchall()]
     con.close()
     return rows
+
+
+def _get_setting(key):
+    rows = query("SELECT value FROM settings WHERE key=?", (key,))
+    return rows[0]["value"] if rows else None
+
+
+def _set_setting(key, value):
+    con = connect()
+    try:
+        con.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (key, value))
+        con.commit()
+    finally:
+        con.close()
+
+
+# ---------------- role password management (admin) ----------------
+def has_custom_password(role):
+    """True if an admin has saved a new password for this role (it overrides secrets/defaults)."""
+    return role in ROLES and _get_setting(f"role_password_{role}") is not None
+
+
+def set_role_password(role, password):
+    """Save a new (hashed) password for `role`. Raises ValueError for bad input."""
+    if role not in ROLES:
+        raise ValueError("Unknown role.")
+    password = str(password)
+    if len(password) < 4:
+        raise ValueError("Password must be at least 4 characters.")
+    _set_setting(f"role_password_{role}", _hash_password(password))
+
+
+def reset_role_password(role):
+    """Remove the admin-saved override so the role uses its secret/default password again."""
+    if role not in ROLES:
+        raise ValueError("Unknown role.")
+    con = connect()
+    try:
+        con.execute("DELETE FROM settings WHERE key=?", (f"role_password_{role}",))
+        con.commit()
+    finally:
+        con.close()
 
 
 # ---------------- reading and chunking ----------------
