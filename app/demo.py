@@ -538,6 +538,39 @@ with st.sidebar:
                 st.session_state.can_upload = False
                 st.rerun()
 
+            st.divider()
+            st.markdown('<div class="dm-side-label">Manage documents</div>', unsafe_allow_html=True)
+            uploaded = core.all_docs()
+            if not uploaded:
+                st.caption("No documents have been added yet.")
+            else:
+                st.caption(f"{len(uploaded)} document(s) in the index. Deleting removes the "
+                           "file, its stored permissions and its search entries.")
+                names = [d["name"] for d in uploaded]
+                with st.form("delete_document_form", clear_on_submit=True):
+                    target = st.selectbox("Document to delete", names,
+                                          help="Pick a document that is already uploaded.")
+                    picked = next((d for d in uploaded if d["name"] == target), None)
+                    if picked:
+                        st.caption(f"{picked['department']} · {picked['access']} access")
+                    confirm = st.checkbox("Yes, permanently delete this document.")
+                    if st.form_submit_button("Delete document", use_container_width=True):
+                        if not confirm:
+                            st.warning("Tick the confirmation box before deleting.")
+                        else:
+                            try:
+                                result = core.delete_file(target)
+                                st.session_state.index_report = core.seed()
+                                st.session_state.flash = {
+                                    "type": "success",
+                                    "text": f"Deleted {result['file']} from the index and disk.",
+                                }
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"Could not delete **{target}**: {type(e).__name__}: {e}")
+                                st.code("\n".join(traceback.format_exc().strip().splitlines()[-12:]),
+                                        language="text")
+
     st.markdown('<div class="dm-side-label">System</div>', unsafe_allow_html=True)
     healthy = not report.get("errors")
     st.markdown(

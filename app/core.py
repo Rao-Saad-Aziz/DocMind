@@ -315,6 +315,44 @@ def add_file(path, department="General", access="internal"):
             "pages_without_text": empty, "warnings": warnings}
 
 
+def all_docs():
+    """Every indexed document with its department/access (admin management view)."""
+    return query("SELECT name, department, access FROM docs ORDER BY name")
+
+
+def delete_file(name):
+    """Remove a document from the database, the docs folder and metadata.json."""
+    import json
+    name = os.path.basename(str(name))
+    con = connect()
+    try:
+        con.execute("DELETE FROM chunks WHERE doc=?", (name,))
+        con.execute("DELETE FROM docs WHERE name=?", (name,))
+        con.commit()
+    finally:
+        con.close()
+
+    path = os.path.join(DOCS_DIR, name)
+    removed_file = False
+    if os.path.isfile(path):
+        os.remove(path)
+        removed_file = True
+
+    meta_path = os.path.join(DOCS_DIR, "metadata.json")
+    if os.path.exists(meta_path):
+        try:
+            with open(meta_path, encoding="utf-8") as fh:
+                meta = json.load(fh)
+        except (ValueError, OSError):
+            meta = {}
+        if isinstance(meta, dict) and name in meta:
+            meta.pop(name, None)
+            with open(meta_path, "w", encoding="utf-8") as fh:
+                json.dump(meta, fh, indent=2, ensure_ascii=False)
+
+    return {"file": name, "removed_file": removed_file}
+
+
 def index_status():
     """Current number of documents/chunks in the database (used by the status panels)."""
     row = query("SELECT (SELECT count(*) FROM docs) AS documents, (SELECT count(*) FROM chunks) AS chunks")
